@@ -515,3 +515,104 @@ test("migrations são versionadas e idempotentes", async () => {
   assert.equal(secondVersion, firstVersion);
   second.close();
 });
+
+test("repositório mantém CRUD e ordenação de avisos", () => {
+  const authorId = randomUUID();
+  const updaterId = randomUUID();
+  const timestamp = new Date().toISOString();
+
+  for (const [id, name, email] of [
+    [authorId, "Autor do Aviso", "autor-aviso@example.com"],
+    [updaterId, "Atualizador do Aviso", "atualizador-aviso@example.com"],
+  ]) {
+    database.connection
+      .prepare(
+        `INSERT INTO users
+           (id, name, email, password_hash, is_active, created_at, updated_at)
+         VALUES (?, ?, ?, ?, 1, ?, ?)`,
+      )
+      .run(id, name, email, "test-hash", timestamp, timestamp);
+  }
+
+  const created = database.createAnnouncement({
+    title: " Aviso importante ",
+    content: " Conteúdo do aviso ",
+    isImportant: true,
+    expiresAt: null,
+    createdBy: authorId,
+    updatedBy: authorId,
+  });
+
+  assert.equal(created.title, "Aviso importante");
+  assert.equal(created.content, "Conteúdo do aviso");
+  assert.equal(created.isImportant, true);
+  assert.equal(created.expiresAt, null);
+  assert.equal(created.createdBy, authorId);
+  assert.equal(created.updatedBy, authorId);
+
+  const found = database.getAnnouncementById(created.id);
+  assert.deepEqual(found, created);
+
+  const oldImportantId = randomUUID();
+  database.connection
+    .prepare(
+      `INSERT INTO announcements
+         (id, title, content, is_important, expires_at,
+          created_by, updated_by, created_at, updated_at)
+       VALUES (?, ?, ?, ?, NULL, NULL, NULL, ?, ?)`,
+    )
+    .run(
+      oldImportantId,
+      "Aviso antigo importante",
+      "Conteúdo antigo",
+      1,
+      "2026-01-01T10:00:00.000Z",
+      "2026-01-01T10:00:00.000Z",
+    );
+  const recentNormalId = randomUUID();
+  database.connection
+    .prepare(
+      `INSERT INTO announcements
+         (id, title, content, is_important, expires_at,
+          created_by, updated_by, created_at, updated_at)
+       VALUES (?, ?, ?, ?, NULL, NULL, NULL, ?, ?)`,
+    )
+    .run(
+      recentNormalId,
+      "Aviso recente normal",
+      "Conteúdo recente",
+      0,
+      "2026-02-01T10:00:00.000Z",
+      "2026-02-01T10:00:00.000Z",
+    );
+
+  const listed = database.listAnnouncements();
+  const importantIds = listed
+    .filter((item) => item.isImportant)
+    .map((item) => item.id);
+
+  assert.equal(importantIds[0], created.id);
+  assert.equal(importantIds[1], oldImportantId);
+  assert.equal(listed.find((item) => item.id === recentNormalId).expiresAt, null);
+
+  const updated = database.updateAnnouncement(created.id, {
+    title: "Aviso atualizado",
+    isImportant: false,
+    expiresAt: "2026-12-31T23:59:59.000Z",
+    updatedBy: updaterId,
+  });
+
+  assert.equal(updated.title, "Aviso atualizado");
+  assert.equal(updated.content, "Conteúdo do aviso");
+  assert.equal(updated.isImportant, false);
+  assert.equal(updated.expiresAt, "2026-12-31T23:59:59.000Z");
+  assert.equal(updated.createdBy, authorId);
+  assert.equal(updated.updatedBy, updaterId);
+
+  assert.equal(database.deleteAnnouncement(created.id), true);
+  assert.equal(database.getAnnouncementById(created.id), null);
+  assert.throws(
+    () => database.deleteAnnouncement(created.id),
+    (error) => error.code === "ANNOUNCEMENT_NOT_FOUND",
+  );
+});
