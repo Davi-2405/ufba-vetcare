@@ -5,6 +5,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { after, before } from "node:test";
 import { openDatabase } from "./database.js";
+import {
+  createAnnouncementsBusiness,
+  normalizeExpiresAt,
+} from "./announcements.js";
 
 let tempDir;
 let database;
@@ -614,5 +618,266 @@ test("repositório mantém CRUD e ordenação de avisos", () => {
   assert.throws(
     () => database.deleteAnnouncement(created.id),
     (error) => error.code === "ANNOUNCEMENT_NOT_FOUND",
+  );
+});
+
+test("lógica de negócio valida avisos e data de validade", () => {
+  const business = createAnnouncementsBusiness({
+    database,
+    now: "2026-06-15T12:00:00.000Z",
+  });
+  const authorId = randomUUID();
+  const updaterId = randomUUID();
+  const timestamp = new Date().toISOString();
+
+  for (const [id, name, email] of [
+    [authorId, "Autor da Regra", "autor-regra@example.com"],
+    [updaterId, "Atualizador da Regra", "atualizador-regra@example.com"],
+  ]) {
+    database.connection
+      .prepare(
+        `INSERT INTO users
+           (id, name, email, password_hash, is_active, created_at, updated_at)
+         VALUES (?, ?, ?, ?, 1, ?, ?)`,
+      )
+      .run(id, name, email, "test-hash", timestamp, timestamp);
+  }
+
+  assert.equal(normalizeExpiresAt(null), null);
+  assert.equal(normalizeExpiresAt(undefined), null);
+  assert.equal(
+    normalizeExpiresAt("2026-12-31"),
+    "2027-01-01T03:00:00.000Z",
+  );
+  assert.equal(
+    normalizeExpiresAt("2026-12-31T23:59:59.000Z"),
+    "2026-12-31T23:59:59.000Z",
+  );
+  assert.throws(
+    () => normalizeExpiresAt("2026-02-30"),
+    (error) => error.code === "INVALID_EXPIRES_AT",
+  );
+  assert.throws(
+    () => normalizeExpiresAt("not-a-date"),
+    (error) => error.code === "INVALID_EXPIRES_AT",
+  );
+
+  const created = business.createAnnouncement(
+    {
+      title: "  Aviso válido  ",
+      content: "  Conteúdo válido  ",
+      expiresAt: "2026-12-31",
+    },
+    authorId,
+  );
+
+  assert.equal(created.title, "Aviso válido");
+  assert.equal(created.content, "Conteúdo válido");
+  assert.equal(created.isImportant, false);
+  assert.equal(created.createdBy, authorId);
+  assert.equal(created.updatedBy, authorId);
+
+  assert.throws(
+    () =>
+      business.createAnnouncement(
+        { title: " ", content: "Conteúdo" },
+        authorId,
+      ),
+    (error) => error.code === "INVALID_ANNOUNCEMENT_TITLE",
+  );
+  assert.throws(
+    () =>
+      business.createAnnouncement(
+        { title: "Título", content: " " },
+        authorId,
+      ),
+    (error) => error.code === "INVALID_ANNOUNCEMENT_CONTENT",
+  );
+  assert.throws(
+    () =>
+      business.createAnnouncement(
+        {
+          title: "Título",
+          content: "Conteúdo",
+          isImportant: "yes",
+        },
+        authorId,
+      ),
+    (error) => error.code === "INVALID_ANNOUNCEMENT_IMPORTANCE",
+  );
+
+  const expired = business.createAnnouncement(
+    {
+      title: "Aviso expirado",
+      content: "Não aparece na visão geral",
+      expiresAt: "2026-06-15T12:00:00.000Z",
+      isImportant: true,
+    },
+    authorId,
+  );
+  const future = business.createAnnouncement(
+    {
+      title: "Aviso futuro",
+      content: "Aparece na visão geral",
+      expiresAt: "2026-06-15T12:00:00.001Z",
+    },
+    authorId,
+  );
+  const perpetual = business.createAnnouncement(
+    {
+      title: "Aviso sem validade",
+      content: "Aparece sempre",
+      expiresAt: null,
+    },
+    authorId,
+  );
+
+  const available = business.listAvailableAnnouncements();
+  assert.equal(
+    available.some((announcement) => announcement.id === expired.id),
+    false,
+  );
+  assert.equal(
+    available.some((announcement) => announcement.id === future.id),
+    true,
+  );
+  assert.equal(
+    available.some((announcement) => announcement.id === perpetual.id),
+    true,
+  );
+
+  const administrative = business.listAnnouncementsForAdmin();
+  assert.equal(
+    administrative.some((announcement) => announcement.id === expired.id),
+    true,
+  );
+
+  const updated = business.updateAnnouncement(
+    created.id,
+    {
+      title: "  Aviso atualizado  ",
+      expiresAt: null,
+    },
+    updaterId,
+  );
+
+  assert.equal(updated.title, "Aviso atualizado");
+  assert.equal(updated.content, "Conteúdo válido");
+  assert.equal(updated.expiresAt, null);
+  assert.equal(updated.createdBy, authorId);
+  assert.equal(updated.updatedBy, updaterId);
+  assert.throws(
+    () =>
+      business.updateAnnouncement(
+        "aviso-inexistente",
+        { title: "Novo título" },
+        updaterId,
+      ),
+    (error) => error.code === "ANNOUNCEMENT_NOT_FOUND",
+  );
+  assert.throws(
+    () =>
+      business.updateAnnouncement(
+        created.id,
+        { expiresAt: "2026-02-30" },
+        updaterId,
+      ),
+    (error) => error.code === "INVALID_EXPIRES_AT",
+  );
+  assert.equal(business.deleteAnnouncement(expired.id), true);
+  assert.equal(business.getAnnouncementById(expired.id), null);
+  assert.throws(
+    () => business.deleteAnnouncement(expired.id),
+    (error) => error.code === "ANNOUNCEMENT_NOT_FOUND",
+  );
+});
+
+test("data de validade sem horário permanece ativa até o fim do dia na Bahia", () => {
+  const authorId = randomUUID();
+  const timestamp = new Date().toISOString();
+
+  database.connection
+    .prepare(
+      `INSERT INTO users
+         (id, name, email, password_hash, is_active, created_at, updated_at)
+       VALUES (?, ?, ?, ?, 1, ?, ?)`,
+    )
+    .run(
+      authorId,
+      "Autor da Validade Civil",
+      "autor-validade-civil@example.com",
+      "test-hash",
+      timestamp,
+      timestamp,
+    );
+
+  const civilBusiness = createAnnouncementsBusiness({
+    database,
+    now: "2026-12-31T20:59:59.999Z",
+  });
+  const civilAnnouncement = civilBusiness.createAnnouncement(
+    {
+      title: "Aviso válido até o fim do dia",
+      content: "Validade civil em America/Bahia",
+      expiresAt: "2026-12-31",
+    },
+    authorId,
+  );
+
+  assert.equal(
+    civilAnnouncement.expiresAt,
+    "2027-01-01T03:00:00.000Z",
+  );
+  assert.equal(
+    civilBusiness.listAvailableAnnouncements().some(
+      (announcement) => announcement.id === civilAnnouncement.id,
+    ),
+    true,
+  );
+
+  const endOfDayBusiness = createAnnouncementsBusiness({
+    database,
+    now: "2027-01-01T02:59:59.999Z",
+  });
+  assert.equal(
+    endOfDayBusiness.listAvailableAnnouncements().some(
+      (announcement) => announcement.id === civilAnnouncement.id,
+    ),
+    true,
+  );
+
+  const nextDayBusiness = createAnnouncementsBusiness({
+    database,
+    now: "2027-01-01T03:00:00.000Z",
+  });
+  assert.equal(
+    nextDayBusiness.listAvailableAnnouncements().some(
+      (announcement) => announcement.id === civilAnnouncement.id,
+    ),
+    false,
+  );
+  assert.equal(
+    nextDayBusiness.listAnnouncementsForAdmin().some(
+      (announcement) => announcement.id === civilAnnouncement.id,
+    ),
+    true,
+  );
+
+  const explicitBusiness = createAnnouncementsBusiness({
+    database,
+    now: "2026-12-31T23:59:58.999Z",
+  });
+  const explicitAnnouncement = explicitBusiness.createAnnouncement(
+    {
+      title: "Aviso com instante explícito",
+      content: "A validade preserva o timezone informado",
+      expiresAt: "2026-12-31T23:59:59-03:00",
+    },
+    authorId,
+  );
+
+  assert.equal(
+    explicitAnnouncement.expiresAt,
+    "2027-01-01T02:59:59.000Z",
   );
 });
