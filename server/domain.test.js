@@ -897,11 +897,19 @@ test("validade passada é rejeitada na criação e alteração", () => {
   assert.equal(editedWithoutChangingExpiry.title, "Aviso expirado editado");
   assert.equal(editedWithoutChangingExpiry.expiresAt, "2026-12-30");
 
+  const unchangedExpiredValidity =
+    business.updateAnnouncement(
+      expired.id,
+      { expiresAt: "2026-12-30" },
+      authorId,
+    );
+  assert.equal(unchangedExpiredValidity.expiresAt, "2026-12-30");
+
   assert.throws(
     () =>
       business.updateAnnouncement(
         expired.id,
-        { expiresAt: "2026-12-30" },
+        { expiresAt: "2026-12-29" },
         authorId,
       ),
     (error) => error.code === "INVALID_EXPIRES_AT",

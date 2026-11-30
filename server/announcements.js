@@ -274,6 +274,14 @@ export function createAnnouncementsBusiness({
 
     updateAnnouncement(id, input = {}, actorId = null) {
       const updates = {};
+      const existing = database.getAnnouncementById(id);
+
+      if (!existing) {
+        throw domainError(
+          "ANNOUNCEMENT_NOT_FOUND",
+          "Aviso não encontrado.",
+        );
+      }
 
       if (Object.prototype.hasOwnProperty.call(input, "title")) {
         updates.title =
@@ -301,7 +309,11 @@ export function createAnnouncementsBusiness({
 
       if (Object.prototype.hasOwnProperty.call(input, "expiresAt")) {
         const expiresAt = normalizeExpiresAt(input.expiresAt);
-        assertExpiryNotPast(expiresAt, currentTime());
+        const existingExpiresAt = normalizeExpiresAt(existing.expiresAt);
+
+        if (expiresAt !== existingExpiresAt) {
+          assertExpiryNotPast(expiresAt, currentTime());
+        }
         updates.expiresAt = expiresAt;
       }
 
