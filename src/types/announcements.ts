@@ -6,6 +6,8 @@ export type Announcement = {
   expiresAt: string | null;
   createdBy: string | null;
   updatedBy: string | null;
+  createdByName: string | null;
+  updatedByName: string | null;
   createdAt: string;
   updatedAt: string;
 };

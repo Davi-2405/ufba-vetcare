@@ -504,8 +504,13 @@ export default function HomePage() {
                     <p>{announcement.content}</p>
                     <div className="notice__meta">
                       <span>
-                        Publicado em {formatBahiaDateTime(announcement.createdAt)}
+                        Publicado por {announcement.createdByName?.trim() || "Usuário não identificado"} em {formatBahiaDateTime(announcement.createdAt)}
                       </span>
+                      {announcement.updatedAt !== announcement.createdAt ? (
+                        <span>
+                          Última alteração por {announcement.updatedByName?.trim() || "Usuário não identificado"} em {formatBahiaDateTime(announcement.updatedAt)}
+                        </span>
+                      ) : null}
                       {announcement.expiresAt ? (
                         <span>
                           Válido até {formatAnnouncementExpiry(announcement.expiresAt)}

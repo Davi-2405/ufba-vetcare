@@ -10,6 +10,8 @@ function mapAnnouncementRow(row) {
     expiresAt: row.expires_at,
     createdBy: row.created_by,
     updatedBy: row.updated_by,
+    createdByName: row.created_by_name,
+    updatedByName: row.updated_by_name,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -17,7 +19,13 @@ function mapAnnouncementRow(row) {
 
 export function createAnnouncementsRepository(connection) {
   const selectAnnouncementById = connection.prepare(
-    "SELECT * FROM announcements WHERE id = ?",
+    `SELECT a.*,
+            creator.name AS created_by_name,
+            updater.name AS updated_by_name
+     FROM announcements a
+     LEFT JOIN users creator ON creator.id = a.created_by
+     LEFT JOIN users updater ON updater.id = a.updated_by
+     WHERE a.id = ?`,
   );
   const deleteAnnouncementStatement = connection.prepare(
     "DELETE FROM announcements WHERE id = ?",
@@ -32,9 +40,13 @@ export function createAnnouncementsRepository(connection) {
     listAnnouncements() {
       return connection
         .prepare(
-          `SELECT *
-           FROM announcements
-           ORDER BY is_important DESC, created_at DESC, id DESC`,
+          `SELECT a.*,
+                  creator.name AS created_by_name,
+                  updater.name AS updated_by_name
+           FROM announcements a
+           LEFT JOIN users creator ON creator.id = a.created_by
+           LEFT JOIN users updater ON updater.id = a.updated_by
+           ORDER BY a.is_important DESC, a.created_at DESC, a.id DESC`,
         )
         .all()
         .map(mapAnnouncementRow);
