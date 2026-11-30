@@ -18,6 +18,7 @@ import { createAvailabilityRouter } from "./availability.js";
 import { createScheduleRouter } from "./schedule.js";
 import { createDashboardRouter } from "./dashboard.js";
 import { createNotificationsRouter } from "./notifications.js";
+import { createAnnouncementsBusiness } from "./announcements.js";
 
 const MAX_BODY_BYTES = 16 * 1024;
 const LOGIN_WINDOW_MS = 15 * 60 * 1000;
@@ -448,6 +449,7 @@ export function createVetCareServer({
   cookieSecure = false,
   staticDir = resolve(process.cwd(), "dist"),
 }) {
+  const announcementsBusiness = createAnnouncementsBusiness({ database });
   const sessionTtlMs = sessionTtlHours * 60 * 60 * 1000;
   const sessionTtlSeconds = Math.floor(sessionTtlMs / 1000);
   const loginAttempts = new Map();
@@ -701,6 +703,217 @@ export function createVetCareServer({
     sendNoContent(res);
   }
 
+  function toAnnouncementHttpError(error) {
+    if (error.code === "ANNOUNCEMENT_NOT_FOUND") {
+      return new HttpError(
+        404,
+        "announcement_not_found",
+        error.message,
+      );
+    }
+
+    if (String(error.code).startsWith("INVALID_")) {
+      return new HttpError(
+        400,
+        error.code.toLowerCase(),
+        error.message,
+      );
+    }
+
+    return error;
+  }
+
+  async function handleAnnouncements(req, res, pathname) {
+    if (req.method === "GET" && pathname === "/api/announcements/manage") {
+      requirePermission(req, res, "announcements.manage");
+      return sendJson(res, 200, {
+        announcements: announcementsBusiness.listAnnouncementsForAdmin(),
+      });
+    }
+
+    if (req.method === "GET" && pathname === "/api/announcements") {
+      const authUser = getRequestUser(req, res);
+      if (!authUser) {
+        throw new HttpError(
+          401,
+          "unauthorized",
+          "Sessão inválida ou expirada.",
+        );
+      }
+
+      return sendJson(res, 200, {
+        announcements: announcementsBusiness.listAvailableAnnouncements(),
+      });
+    }
+
+    if (req.method === "POST" && pathname === "/api/announcements") {
+      if (!isSameOriginRequest(req)) {
+        throw new HttpError(
+          403,
+          "forbidden_origin",
+          "Origem não autorizada.",
+        );
+      }
+
+      const authUser = requirePermission(
+        req,
+        res,
+        "announcements.manage",
+      );
+      const body = await readJsonBody(req);
+      const input = {
+        title: body.title,
+        content: body.content,
+      };
+      if (Object.prototype.hasOwnProperty.call(body, "isImportant")) {
+        input.isImportant = body.isImportant;
+      }
+      if (Object.prototype.hasOwnProperty.call(body, "expiresAt")) {
+        input.expiresAt = body.expiresAt;
+      }
+
+      let announcement;
+      try {
+        announcement = announcementsBusiness.createAnnouncement(
+          input,
+          authUser.id,
+        );
+      } catch (error) {
+        throw toAnnouncementHttpError(error);
+      }
+
+      database.recordAudit({
+        userId: authUser.id,
+        actorEmail: authUser.email,
+        action: "announcements.create",
+        resource: announcement.id,
+        result: "success",
+        ipAddress: getClientIp(req),
+        userAgent: getUserAgent(req),
+      });
+
+      return sendJson(res, 201, { announcement });
+    }
+
+    const announcementMatch = pathname.match(
+      /^\/api\/announcements\/([^/]+)$/,
+    );
+
+    if (!announcementMatch) {
+      throw new HttpError(404, "not_found", "Rota não encontrada.");
+    }
+
+    let announcementId;
+    try {
+      announcementId = decodeURIComponent(announcementMatch[1]);
+    } catch {
+      throw new HttpError(
+        400,
+        "invalid_announcement_id",
+        "Identificador inválido.",
+      );
+    }
+
+    if (req.method === "GET") {
+      requirePermission(req, res, "announcements.manage");
+      const announcement =
+        announcementsBusiness.getAnnouncementById(announcementId);
+
+      if (!announcement) {
+        throw new HttpError(
+          404,
+          "announcement_not_found",
+          "Aviso não encontrado.",
+        );
+      }
+
+      return sendJson(res, 200, { announcement });
+    }
+
+    if (req.method !== "PATCH" && req.method !== "DELETE") {
+      throw new HttpError(
+        405,
+        "method_not_allowed",
+        "Método não permitido.",
+      );
+    }
+
+    if (!isSameOriginRequest(req)) {
+      throw new HttpError(
+        403,
+        "forbidden_origin",
+        "Origem não autorizada.",
+      );
+    }
+
+    const authUser = requirePermission(
+      req,
+      res,
+      "announcements.manage",
+    );
+
+    if (req.method === "PATCH") {
+      const body = await readJsonBody(req);
+      const input = {};
+
+      if (Object.prototype.hasOwnProperty.call(body, "title")) {
+        input.title = body.title;
+      }
+      if (Object.prototype.hasOwnProperty.call(body, "content")) {
+        input.content = body.content;
+      }
+      if (Object.prototype.hasOwnProperty.call(body, "isImportant")) {
+        input.isImportant = body.isImportant;
+      }
+      if (Object.prototype.hasOwnProperty.call(body, "expiresAt")) {
+        input.expiresAt = body.expiresAt;
+      }
+
+      let announcement;
+      try {
+        announcement = announcementsBusiness.updateAnnouncement(
+          announcementId,
+          input,
+          authUser.id,
+        );
+      } catch (error) {
+        throw toAnnouncementHttpError(error);
+      }
+
+      database.recordAudit({
+        userId: authUser.id,
+        actorEmail: authUser.email,
+        action: "announcements.update",
+        resource: announcement.id,
+        result: "success",
+        ipAddress: getClientIp(req),
+        userAgent: getUserAgent(req),
+      });
+
+      return sendJson(res, 200, { announcement });
+    }
+
+    let deleted;
+    try {
+      deleted = announcementsBusiness.deleteAnnouncement(announcementId);
+    } catch (error) {
+      throw toAnnouncementHttpError(error);
+    }
+
+    if (deleted) {
+      database.recordAudit({
+        userId: authUser.id,
+        actorEmail: authUser.email,
+        action: "announcements.delete",
+        resource: announcementId,
+        result: "success",
+        ipAddress: getClientIp(req),
+        userAgent: getUserAgent(req),
+      });
+      sendNoContent(res);
+    }
+  }
+
   function handleListUsers(req, res) {
     requirePermission(req, res, "users.read");
 
@@ -927,6 +1140,14 @@ export function createVetCareServer({
         pathname.startsWith("/api/notifications/")
       ) {
         return handleNotifications(req, res, pathname);
+      }
+
+      if (
+        pathname === "/api/announcements" ||
+        pathname === "/api/announcements/manage" ||
+        pathname.startsWith("/api/announcements/")
+      ) {
+        return handleAnnouncements(req, res, pathname);
       }
 
       if (

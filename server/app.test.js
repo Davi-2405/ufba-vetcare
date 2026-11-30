@@ -1814,6 +1814,279 @@ test("dashboard da clínica exige permissão e retorna indicadores agregados", a
   assert.equal(invalid.status, 400);
 });
 
+test("API de avisos protege consulta e gerenciamento por RBAC", async () => {
+  const admin = database.getUserAuthByEmail(TEST_EMAIL);
+  const receptionist = await database.createUser({
+    name: "Recepcionista dos Avisos",
+    email: "recepcao.avisos@vetcare.com",
+    password: "SenhaRecepcaoAvisos123!",
+    roleSlugs: ["recepcionista"],
+  });
+  const veterinarian = await database.createUser({
+    name: "Veterinário dos Avisos",
+    email: "vet.avisos@vetcare.com",
+    password: "SenhaVeterinarioAvisos123!",
+    roleSlugs: ["veterinario"],
+  });
+
+  const active = database.createAnnouncement({
+    title: "Aviso ativo",
+    content: "Conteúdo ativo",
+    isImportant: false,
+    expiresAt: "2099-12-31",
+    createdBy: admin.id,
+    updatedBy: admin.id,
+  });
+  const expired = database.createAnnouncement({
+    title: "Aviso expirado",
+    content: "Conteúdo expirado",
+    isImportant: true,
+    expiresAt: "2000-01-01",
+    createdBy: admin.id,
+    updatedBy: admin.id,
+  });
+  const perpetual = database.createAnnouncement({
+    title: "Aviso sem validade",
+    content: "Conteúdo permanente",
+    isImportant: false,
+    expiresAt: null,
+    createdBy: admin.id,
+    updatedBy: admin.id,
+  });
+
+  const adminLogin = await loginRequest(TEST_EMAIL, TEST_PASSWORD);
+  const adminCookie = sessionCookie(adminLogin);
+  const receptionistLogin = await loginRequest(
+    receptionist.email,
+    "SenhaRecepcaoAvisos123!",
+  );
+  const receptionistCookie = sessionCookie(receptionistLogin);
+  const veterinarianLogin = await loginRequest(
+    veterinarian.email,
+    "SenhaVeterinarioAvisos123!",
+  );
+  const veterinarianCookie = sessionCookie(veterinarianLogin);
+
+  const unauthenticated = await fetch(`${baseUrl}/api/announcements`);
+  assert.equal(unauthenticated.status, 401);
+
+  const adminGeneral = await fetch(`${baseUrl}/api/announcements`, {
+    headers: { cookie: adminCookie },
+  });
+  const receptionistGeneral = await fetch(`${baseUrl}/api/announcements`, {
+    headers: { cookie: receptionistCookie },
+  });
+  const veterinarianGeneral = await fetch(`${baseUrl}/api/announcements`, {
+    headers: { cookie: veterinarianCookie },
+  });
+  assert.equal(adminGeneral.status, 200);
+  assert.equal(receptionistGeneral.status, 200);
+  assert.equal(veterinarianGeneral.status, 200);
+
+  for (const response of [
+    adminGeneral,
+    receptionistGeneral,
+    veterinarianGeneral,
+  ]) {
+    const body = await response.json();
+    const ids = body.announcements.map((announcement) => announcement.id);
+    assert.equal(ids.includes(expired.id), false);
+    assert.equal(ids.includes(active.id), true);
+    assert.equal(ids.includes(perpetual.id), true);
+  }
+
+  const adminManage = await fetch(
+    `${baseUrl}/api/announcements/manage`,
+    { headers: { cookie: adminCookie } },
+  );
+  const adminManageBody = await adminManage.json();
+  assert.equal(adminManage.status, 200);
+  assert.equal(
+    adminManageBody.announcements.some(
+      (announcement) => announcement.id === expired.id,
+    ),
+    true,
+  );
+
+  for (const cookie of [receptionistCookie, veterinarianCookie]) {
+    const forbiddenManage = await fetch(
+      `${baseUrl}/api/announcements/manage`,
+      { headers: { cookie } },
+    );
+    assert.equal(forbiddenManage.status, 403);
+  }
+
+  const createResponse = await fetch(`${baseUrl}/api/announcements`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      cookie: adminCookie,
+    },
+    body: JSON.stringify({
+      title: "Aviso criado pela API",
+      content: "Conteúdo criado pela API",
+      isImportant: true,
+      expiresAt: null,
+      createdBy: "cliente-nao-autorizado",
+      updatedBy: "cliente-nao-autorizado",
+    }),
+  });
+  const createBody = await createResponse.json();
+  assert.equal(createResponse.status, 201);
+  assert.equal(createBody.announcement.title, "Aviso criado pela API");
+  assert.equal(createBody.announcement.createdBy, admin.id);
+  assert.equal(createBody.announcement.updatedBy, admin.id);
+
+  for (const cookie of [receptionistCookie, veterinarianCookie]) {
+    const forbiddenCreate = await fetch(`${baseUrl}/api/announcements`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        cookie,
+      },
+      body: JSON.stringify({
+        title: "Proibido",
+        content: "Proibido",
+      }),
+    });
+    assert.equal(forbiddenCreate.status, 403);
+  }
+
+  const invalidCreate = await fetch(`${baseUrl}/api/announcements`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      cookie: adminCookie,
+    },
+    body: JSON.stringify({
+      title: " ",
+      content: "Conteúdo",
+      expiresAt: null,
+    }),
+  });
+  assert.equal(invalidCreate.status, 400);
+  const invalidCreateBody = await invalidCreate.json();
+  assert.equal(invalidCreateBody.error.code, "invalid_announcement_title");
+
+  const invalidDateCreate = await fetch(`${baseUrl}/api/announcements`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      cookie: adminCookie,
+    },
+    body: JSON.stringify({
+      title: "Data inválida",
+      content: "Conteúdo",
+      expiresAt: "2026-02-30",
+    }),
+  });
+  assert.equal(invalidDateCreate.status, 400);
+
+  const getResponse = await fetch(
+    `${baseUrl}/api/announcements/${createBody.announcement.id}`,
+    { headers: { cookie: adminCookie } },
+  );
+  assert.equal(getResponse.status, 200);
+
+  const missingGet = await fetch(
+    `${baseUrl}/api/announcements/${randomUUID()}`,
+    { headers: { cookie: adminCookie } },
+  );
+  assert.equal(missingGet.status, 404);
+
+  const patchResponse = await fetch(
+    `${baseUrl}/api/announcements/${createBody.announcement.id}`,
+    {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        cookie: adminCookie,
+      },
+      body: JSON.stringify({
+        title: "Aviso atualizado pela API",
+        expiresAt: null,
+        createdBy: "cliente-nao-autorizado",
+        updatedBy: "cliente-nao-autorizado",
+      }),
+    },
+  );
+  const patchBody = await patchResponse.json();
+  assert.equal(patchResponse.status, 200);
+  assert.equal(patchBody.announcement.title, "Aviso atualizado pela API");
+  assert.equal(patchBody.announcement.content, "Conteúdo criado pela API");
+  assert.equal(patchBody.announcement.createdBy, admin.id);
+  assert.equal(patchBody.announcement.updatedBy, admin.id);
+
+  for (const cookie of [receptionistCookie, veterinarianCookie]) {
+    const forbiddenPatch = await fetch(
+      `${baseUrl}/api/announcements/${createBody.announcement.id}`,
+      {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          cookie,
+        },
+        body: JSON.stringify({ title: "Proibido" }),
+      },
+    );
+    assert.equal(forbiddenPatch.status, 403);
+
+    const forbiddenDelete = await fetch(
+      `${baseUrl}/api/announcements/${createBody.announcement.id}`,
+      { method: "DELETE", headers: { cookie } },
+    );
+    assert.equal(forbiddenDelete.status, 403);
+  }
+
+  const invalidPatch = await fetch(
+    `${baseUrl}/api/announcements/${createBody.announcement.id}`,
+    {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        cookie: adminCookie,
+      },
+      body: JSON.stringify({ expiresAt: "2026-02-30" }),
+    },
+  );
+  assert.equal(invalidPatch.status, 400);
+
+  const missingPatch = await fetch(
+    `${baseUrl}/api/announcements/${randomUUID()}`,
+    {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        cookie: adminCookie,
+      },
+      body: JSON.stringify({ title: "Inexistente" }),
+    },
+  );
+  assert.equal(missingPatch.status, 404);
+
+  const deleteResponse = await fetch(
+    `${baseUrl}/api/announcements/${createBody.announcement.id}`,
+    {
+      method: "DELETE",
+      headers: { cookie: adminCookie },
+    },
+  );
+  assert.equal(deleteResponse.status, 204);
+  assert.equal(
+    await database.getAnnouncementById(createBody.announcement.id),
+    null,
+  );
+
+  const missingDelete = await fetch(
+    `${baseUrl}/api/announcements/${randomUUID()}`,
+    {
+      method: "DELETE",
+      headers: { cookie: adminCookie },
+    },
+  );
+  assert.equal(missingDelete.status, 404);
+});
+
 test("API de notificações protege dados e ações por usuário autenticado", async () => {
   const linkedTutor = database.createTutor({
     name: "Tutor vinculado à notificação",
