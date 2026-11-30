@@ -796,6 +796,125 @@ test("lógica de negócio valida avisos e data de validade", () => {
   );
 });
 
+test("validade passada é rejeitada na criação e alteração", () => {
+  const authorId = randomUUID();
+  const timestamp = new Date().toISOString();
+
+  database.connection
+    .prepare(
+      `INSERT INTO users
+         (id, name, email, password_hash, is_active, created_at, updated_at)
+       VALUES (?, ?, ?, ?, 1, ?, ?)`,
+    )
+    .run(
+      authorId,
+      "Autor da Validade",
+      "autor-validade-passada@example.com",
+      "test-hash",
+      timestamp,
+      timestamp,
+    );
+
+  const business = createAnnouncementsBusiness({
+    database,
+    now: "2026-12-31T15:00:00.000Z",
+  });
+
+  const withoutExpiry = business.createAnnouncement(
+    {
+      title: "Aviso sem validade",
+      content: "Sem validade",
+      expiresAt: null,
+    },
+    authorId,
+  );
+  assert.equal(withoutExpiry.expiresAt, null);
+
+  const today = business.createAnnouncement(
+    {
+      title: "Aviso válido hoje",
+      content: "Validade hoje",
+      expiresAt: "2026-12-31",
+    },
+    authorId,
+  );
+  assert.equal(today.expiresAt, "2026-12-31");
+
+  const future = business.createAnnouncement(
+    {
+      title: "Aviso futuro",
+      content: "Validade futura",
+      expiresAt: "2027-01-01",
+    },
+    authorId,
+  );
+  assert.equal(future.expiresAt, "2027-01-01");
+
+  assert.throws(
+    () =>
+      business.createAnnouncement(
+        {
+          title: "Aviso vencido",
+          content: "Validade passada",
+          expiresAt: "2026-12-30",
+        },
+        authorId,
+      ),
+    (error) => error.code === "INVALID_EXPIRES_AT",
+  );
+
+  assert.throws(
+    () =>
+      business.createAnnouncement(
+        {
+          title: "Timestamp vencido",
+          content: "Timestamp passado",
+          expiresAt: "2026-12-31T14:59:59.000Z",
+        },
+        authorId,
+      ),
+    (error) => error.code === "INVALID_EXPIRES_AT",
+  );
+
+  const expired = database.createAnnouncement({
+    title: "Aviso já expirado",
+    content: "Pode ser editado",
+    isImportant: false,
+    expiresAt: "2026-12-30",
+    createdBy: authorId,
+    updatedBy: authorId,
+  });
+
+  const editedWithoutChangingExpiry =
+    business.updateAnnouncement(
+      expired.id,
+      {
+        title: "Aviso expirado editado",
+        content: "Conteúdo atualizado",
+      },
+      authorId,
+    );
+  assert.equal(editedWithoutChangingExpiry.title, "Aviso expirado editado");
+  assert.equal(editedWithoutChangingExpiry.expiresAt, "2026-12-30");
+
+  assert.throws(
+    () =>
+      business.updateAnnouncement(
+        expired.id,
+        { expiresAt: "2026-12-30" },
+        authorId,
+      ),
+    (error) => error.code === "INVALID_EXPIRES_AT",
+  );
+
+  const removedExpiry = business.updateAnnouncement(
+    expired.id,
+    { expiresAt: null },
+    authorId,
+  );
+  assert.equal(removedExpiry.expiresAt, null);
+});
+
 test("data de validade sem horário permanece ativa até o fim do dia na Bahia", () => {
   const authorId = randomUUID();
   const timestamp = new Date().toISOString();

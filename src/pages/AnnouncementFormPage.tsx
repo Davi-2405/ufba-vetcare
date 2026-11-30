@@ -83,6 +83,24 @@ function isValidCivilDate(value: string): boolean {
   );
 }
 
+function todayInBahia(): string {
+  const parts: Record<string, string> = {};
+  const formatter = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/Bahia",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  });
+
+  for (const part of formatter.formatToParts(new Date())) {
+    if (part.type !== "literal") {
+      parts[part.type] = part.value;
+    }
+  }
+
+  return `${parts.year}-${parts.month}-${parts.day}`;
+}
+
 export default function AnnouncementFormPage({
   user,
   mode,
@@ -190,6 +208,13 @@ export default function AnnouncementFormPage({
 
     if (!isValidCivilDate(expiresAt)) {
       nextErrors.expiresAt = "Informe uma data de validade válida.";
+    } else if (
+      expiresAtDirty &&
+      expiresAt &&
+      expiresAt < todayInBahia()
+    ) {
+      nextErrors.expiresAt =
+        "A data de validade não pode estar no passado.";
     }
 
     setErrors(nextErrors);
@@ -346,6 +371,7 @@ export default function AnnouncementFormPage({
             <input
               id="announcement-expires-at"
               type="date"
+              min={todayInBahia()}
               value={expiresAt}
               aria-invalid={Boolean(errors.expiresAt)}
               onChange={(event) => {

@@ -20,6 +20,48 @@ const bahiaPartsFormatter = new Intl.DateTimeFormat("en-US", {
   hourCycle: "h23",
 });
 
+function civilDateInBahia(now) {
+  const date = now instanceof Date ? now : new Date(now);
+  const parts = {};
+
+  for (const part of bahiaPartsFormatter.formatToParts(date)) {
+    if (part.type !== "literal") {
+      parts[part.type] = part.value;
+    }
+  }
+
+  return `${parts.year}-${parts.month}-${parts.day}`;
+}
+
+function assertExpiryNotPast(value, now) {
+  if (value === null || value === undefined) {
+    return;
+  }
+
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    if (value < civilDateInBahia(now)) {
+      throw domainError(
+        "INVALID_EXPIRES_AT",
+        "A data de validade não pode estar no passado.",
+      );
+    }
+    return;
+  }
+
+  const expiresAt = Date.parse(value);
+  const current = now instanceof Date ? now : new Date(now);
+
+  if (
+    Number.isFinite(expiresAt) &&
+    expiresAt < current.getTime()
+  ) {
+    throw domainError(
+      "INVALID_EXPIRES_AT",
+      "O horário de validade não pode estar no passado.",
+    );
+  }
+}
+
 function bahiaLocalNextDayStartToUtc(year, month, day) {
   const probeUtc = Date.UTC(year, month - 1, day, 12, 0, 0, 0);
   const parts = {};
@@ -180,11 +222,14 @@ export function createAnnouncementsBusiness({
         );
       }
 
+      const expiresAt = normalizeExpiresAt(input.expiresAt);
+      assertExpiryNotPast(expiresAt, currentTime());
+
       return database.createAnnouncement({
         title,
         content,
         isImportant: input.isImportant ?? false,
-        expiresAt: normalizeExpiresAt(input.expiresAt),
+        expiresAt,
         createdBy: actorId,
         updatedBy: actorId,
       });
@@ -255,7 +300,9 @@ export function createAnnouncementsBusiness({
       }
 
       if (Object.prototype.hasOwnProperty.call(input, "expiresAt")) {
-        updates.expiresAt = normalizeExpiresAt(input.expiresAt);
+        const expiresAt = normalizeExpiresAt(input.expiresAt);
+        assertExpiryNotPast(expiresAt, currentTime());
+        updates.expiresAt = expiresAt;
       }
 
       updates.updatedBy = actorId;
