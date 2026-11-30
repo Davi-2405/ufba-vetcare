@@ -38,6 +38,13 @@ import type {
   NotificationReadAllResponse,
   NotificationReadResponse,
 } from "../types/notifications";
+import type {
+  Announcement,
+  AnnouncementListResponse,
+  AnnouncementResponse,
+  CreateAnnouncementInput,
+  UpdateAnnouncementInput,
+} from "../types/announcements";
 
 type ApiErrorPayload = {
   error?: {
@@ -375,6 +382,65 @@ export async function markAllNotificationsAsRead(): Promise<NotificationReadAllR
   return request<NotificationReadAllResponse>("/notifications/read-all", {
     method: "POST",
   });
+}
+
+export async function fetchAnnouncements(): Promise<Announcement[]> {
+  const response = await request<AnnouncementListResponse>("/announcements", {
+    method: "GET",
+  });
+
+  return response.announcements;
+}
+
+export async function fetchAnnouncementsForManagement(): Promise<Announcement[]> {
+  const response = await request<AnnouncementListResponse>(
+    "/announcements/manage",
+    { method: "GET" },
+  );
+
+  return response.announcements;
+}
+
+export async function fetchAnnouncement(id: string): Promise<Announcement> {
+  const response = await request<AnnouncementResponse>(
+    `/announcements/${encodeURIComponent(id)}`,
+    { method: "GET" },
+  );
+
+  return response.announcement;
+}
+
+export async function createAnnouncement(
+  input: CreateAnnouncementInput,
+): Promise<Announcement> {
+  const response = await request<AnnouncementResponse>("/announcements", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+
+  return response.announcement;
+}
+
+export async function updateAnnouncement(
+  id: string,
+  input: UpdateAnnouncementInput,
+): Promise<Announcement> {
+  const response = await request<AnnouncementResponse>(
+    `/announcements/${encodeURIComponent(id)}`,
+    {
+      method: "PATCH",
+      body: JSON.stringify(input),
+    },
+  );
+
+  return response.announcement;
+}
+
+export async function deleteAnnouncement(id: string): Promise<void> {
+  await request<void>(
+    `/announcements/${encodeURIComponent(id)}`,
+    { method: "DELETE" },
+  );
 }
 
 export async function fetchVeterinarians(
