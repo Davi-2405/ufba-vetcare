@@ -87,11 +87,7 @@ export function normalizeExpiresAt(value) {
       );
     }
 
-    return bahiaLocalNextDayStartToUtc(
-      yearNumber,
-      monthNumber,
-      dayNumber,
-    );
+    return text;
   }
 
   const isoMatch = text.match(
@@ -205,6 +201,21 @@ export function createAnnouncementsBusiness({
       return database.listAnnouncements().filter((announcement) => {
         if (announcement.expiresAt === null) {
           return true;
+        }
+
+        const civilMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(
+          announcement.expiresAt,
+        );
+
+        if (civilMatch) {
+          const [, year, month, day] = civilMatch;
+          const nextDayStart = bahiaLocalNextDayStartToUtc(
+            Number(year),
+            Number(month),
+            Number(day),
+          );
+          const expiresAt = Date.parse(nextDayStart);
+          return Number.isFinite(expiresAt) && expiresAt > timestamp;
         }
 
         const expiresAt = Date.parse(announcement.expiresAt);

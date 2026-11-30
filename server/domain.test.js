@@ -647,7 +647,11 @@ test("lógica de negócio valida avisos e data de validade", () => {
   assert.equal(normalizeExpiresAt(undefined), null);
   assert.equal(
     normalizeExpiresAt("2026-12-31"),
-    "2027-01-01T03:00:00.000Z",
+    "2026-12-31",
+  );
+  assert.equal(
+    normalizeExpiresAt("2026-12-31T00:00:00-03:00"),
+    "2026-12-31T03:00:00.000Z",
   );
   assert.equal(
     normalizeExpiresAt("2026-12-31T23:59:59.000Z"),
@@ -826,7 +830,7 @@ test("data de validade sem horário permanece ativa até o fim do dia na Bahia",
 
   assert.equal(
     civilAnnouncement.expiresAt,
-    "2027-01-01T03:00:00.000Z",
+    "2026-12-31",
   );
   assert.equal(
     civilBusiness.listAvailableAnnouncements().some(
@@ -879,5 +883,27 @@ test("data de validade sem horário permanece ativa até o fim do dia na Bahia",
   assert.equal(
     explicitAnnouncement.expiresAt,
     "2027-01-01T02:59:59.000Z",
+  );
+
+  const beforeExplicitBusiness = createAnnouncementsBusiness({
+    database,
+    now: "2027-01-01T02:59:58.999Z",
+  });
+  assert.equal(
+    beforeExplicitBusiness.listAvailableAnnouncements().some(
+      (announcement) => announcement.id === explicitAnnouncement.id,
+    ),
+    true,
+  );
+
+  const atExplicitBusiness = createAnnouncementsBusiness({
+    database,
+    now: "2027-01-01T02:59:59.000Z",
+  });
+  assert.equal(
+    atExplicitBusiness.listAvailableAnnouncements().some(
+      (announcement) => announcement.id === explicitAnnouncement.id,
+    ),
+    false,
   );
 });

@@ -1,22 +1,18 @@
 import { useEffect, useRef, useState } from "react";
 import {
+  fetchAnnouncements,
   fetchNotifications,
   markAllNotificationsAsRead,
   markNotificationAsRead,
 } from "../lib/api";
 import { APP_VERSION } from "../lib/version";
+import type { Announcement } from "../types/announcements";
 import type {
   Notification,
   NotificationEventType,
 } from "../types/notifications";
 
 type NotificationTone = "blue" | "green" | "amber" | "red";
-
-type NoticeItem = {
-  title: string;
-  description: string;
-  tone: "amber" | "blue" | "green";
-};
 
 type NotificationLoadState = "loading" | "success" | "error";
 type PendingAction =
@@ -29,25 +25,6 @@ const UPDATES = [
   "Cadastro de tutores e pets integrado",
   "Prontuário e prescrições digitais",
   "Central de notificações para os tutores",
-];
-
-const NOTICES: NoticeItem[] = [
-  {
-    title: "Manutenção programada",
-    description:
-      "Sábado, 18/10, das 22h às 23h o sistema ficará indisponível.",
-    tone: "amber",
-  },
-  {
-    title: "Reunião de equipe",
-    description: "Segunda-feira às 08h, na sala de reuniões.",
-    tone: "blue",
-  },
-  {
-    title: "Campanha de vacinação",
-    description: "Antirrábica com 20% de desconto até 31/10.",
-    tone: "green",
-  },
 ];
 
 const NOTIFICATION_TONES: Record<NotificationEventType, NotificationTone> = {
@@ -90,6 +67,74 @@ function getErrorMessage(error: unknown, fallback: string): string {
   return error instanceof Error && error.message ? error.message : fallback;
 }
 
+const bahiaDateFormatter = new Intl.DateTimeFormat("pt-BR", {
+  timeZone: "America/Bahia",
+  day: "2-digit",
+  month: "2-digit",
+  year: "numeric",
+});
+
+const bahiaDateTimeFormatter = new Intl.DateTimeFormat("pt-BR", {
+  timeZone: "America/Bahia",
+  day: "2-digit",
+  month: "2-digit",
+  year: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+});
+
+function formatBahiaDate(value: string): string {
+  const timestamp = Date.parse(value);
+  return Number.isFinite(timestamp)
+    ? bahiaDateFormatter.format(new Date(timestamp))
+    : "Data indisponível";
+}
+
+function formatBahiaDateTime(value: string): string {
+  const timestamp = Date.parse(value);
+  return Number.isFinite(timestamp)
+    ? bahiaDateTimeFormatter.format(new Date(timestamp))
+    : "Data indisponível";
+}
+
+function formatAnnouncementExpiry(value: string): string {
+  const civilDateMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+
+  if (civilDateMatch) {
+    const [, year, month, day] = civilDateMatch;
+    const yearNumber = Number(year);
+    const monthNumber = Number(month);
+    const dayNumber = Number(day);
+    const utcDate = new Date(
+      Date.UTC(yearNumber, monthNumber - 1, dayNumber),
+    );
+
+    if (
+      Number.isNaN(utcDate.getTime()) ||
+      utcDate.getUTCFullYear() !== yearNumber ||
+      utcDate.getUTCMonth() !== monthNumber - 1 ||
+      utcDate.getUTCDate() !== dayNumber
+    ) {
+      return "Data indisponível";
+    }
+
+    return new Intl.DateTimeFormat("pt-BR", {
+      timeZone: "UTC",
+      day: "2-digit",
+      month: "2-digit",
+      year: "numeric",
+    }).format(utcDate);
+  }
+
+  const timestamp = Date.parse(value);
+
+  if (!Number.isFinite(timestamp)) {
+    return "Data indisponível";
+  }
+
+  return formatBahiaDate(value);
+}
+
 function CheckIcon() {
   return (
     <svg
@@ -115,6 +160,11 @@ export default function HomePage() {
   const [unreadCount, setUnreadCount] = useState(0);
   const [loadState, setLoadState] = useState<NotificationLoadState>("loading");
   const [loadError, setLoadError] = useState("");
+  const [announcements, setAnnouncements] = useState<Announcement[]>([]);
+  const [announcementLoadState, setAnnouncementLoadState] =
+    useState<NotificationLoadState>("loading");
+  const [announcementLoadError, setAnnouncementLoadError] = useState("");
+  const [announcementReloadAttempt, setAnnouncementReloadAttempt] = useState(0);
   const [actionError, setActionError] = useState("");
   const [pendingAction, setPendingAction] = useState<PendingAction>(null);
   const [reloadAttempt, setReloadAttempt] = useState(0);
@@ -153,6 +203,39 @@ export default function HomePage() {
       isActive = false;
     };
   }, [reloadAttempt]);
+
+  useEffect(() => {
+    let isActive = true;
+    setAnnouncementLoadState("loading");
+    setAnnouncementLoadError("");
+
+    fetchAnnouncements()
+      .then((items) => {
+        if (!isActive) {
+          return;
+        }
+
+        setAnnouncements(items);
+        setAnnouncementLoadState("success");
+      })
+      .catch((error: unknown) => {
+        if (!isActive) {
+          return;
+        }
+
+        setAnnouncementLoadError(
+          getErrorMessage(
+            error,
+            "Não foi possível carregar os avisos da clínica.",
+          ),
+        );
+        setAnnouncementLoadState("error");
+      });
+
+    return () => {
+      isActive = false;
+    };
+  }, [announcementReloadAttempt]);
 
   async function handleMarkNotificationAsRead(notification: Notification) {
     if (notification.isRead || isActionPending.current) {
@@ -377,16 +460,63 @@ export default function HomePage() {
             <h2 id="notices-title">Avisos da Clínica</h2>
           </header>
 
-          <ul className="notices__list">
-            {NOTICES.map((notice) => (
-              <li className={`notice notice--${notice.tone}`} key={notice.title}>
-                <div className="notice__content">
-                  <h3>{notice.title}</h3>
-                  <p>{notice.description}</p>
-                </div>
-              </li>
-            ))}
-          </ul>
+          {announcementLoadState === "loading" ? (
+            <p className="notices__state" role="status">
+              Carregando avisos...
+            </p>
+          ) : null}
+
+          {announcementLoadState === "error" ? (
+            <div className="notices__state">
+              <p role="alert">{announcementLoadError}</p>
+              <button
+                className="notices__retry"
+                type="button"
+                onClick={() =>
+                  setAnnouncementReloadAttempt((current) => current + 1)
+                }
+              >
+                Tentar novamente
+              </button>
+            </div>
+          ) : null}
+
+          {announcementLoadState === "success" && announcements.length === 0 ? (
+            <p className="notices__state">
+              Não há avisos da clínica no momento.
+            </p>
+          ) : null}
+
+          {announcementLoadState === "success" && announcements.length > 0 ? (
+            <ul className="notices__list">
+              {announcements.map((announcement) => (
+                <li
+                  className={`notice${announcement.isImportant ? " notice--important" : " notice--common"}`}
+                  key={announcement.id}
+                >
+                  <div className="notice__content">
+                    <div className="notice__heading">
+                      <h3>{announcement.title}</h3>
+                      {announcement.isImportant ? (
+                        <span className="notice__importance">Importante</span>
+                      ) : null}
+                    </div>
+                    <p>{announcement.content}</p>
+                    <div className="notice__meta">
+                      <span>
+                        Publicado em {formatBahiaDateTime(announcement.createdAt)}
+                      </span>
+                      {announcement.expiresAt ? (
+                        <span>
+                          Válido até {formatAnnouncementExpiry(announcement.expiresAt)}
+                        </span>
+                      ) : null}
+                    </div>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          ) : null}
         </section>
       </div>
     </div>
