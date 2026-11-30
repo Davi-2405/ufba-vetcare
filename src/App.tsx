@@ -13,6 +13,7 @@ import UserFormPage from "./pages/UserFormPage";
 import UsersListPage from "./pages/UsersListPage";
 import VeterinarianDashboardPage from "./pages/VeterinarianDashboardPage";
 import ClinicDashboardPage from "./pages/ClinicDashboardPage";
+import AnnouncementsListPage from "./pages/AnnouncementsListPage";
 import { fetchCurrentUser, logout } from "./lib/api";
 import { navigate, usePathname } from "./lib/navigation";
 import type { AuthUser } from "./types/auth";
@@ -374,13 +375,7 @@ export default function App() {
           isLoggingOut={isLoggingOut}
           onLogout={handleLogout}
         >
-          <div className="users-page">
-            <div className="users-card">
-              <header className="users-card__header">
-                <h2>Gerenciamento de avisos</h2>
-              </header>
-            </div>
-          </div>
+          <AnnouncementsListPage user={user} />
         </AppShell>
       );
     }
