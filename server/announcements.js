@@ -205,12 +205,36 @@ export function createAnnouncementsBusiness({
 
   return {
     createAnnouncement(input = {}, actorId = null) {
-      const title =
-        typeof input.title === "string" ? input.title.trim() : input.title;
-      const content =
-        typeof input.content === "string"
-          ? input.content.trim()
-          : input.content;
+      if (typeof input.title !== "string") {
+        throw domainError(
+          "INVALID_ANNOUNCEMENT_TITLE",
+          "O título do aviso deve ser uma string.",
+        );
+      }
+
+      if (typeof input.content !== "string") {
+        throw domainError(
+          "INVALID_ANNOUNCEMENT_CONTENT",
+          "O conteúdo do aviso deve ser uma string.",
+        );
+      }
+
+      const title = input.title.trim();
+      const content = input.content.trim();
+
+      if (!title) {
+        throw domainError(
+          "INVALID_ANNOUNCEMENT_TITLE",
+          "O título do aviso é obrigatório.",
+        );
+      }
+
+      if (!content) {
+        throw domainError(
+          "INVALID_ANNOUNCEMENT_CONTENT",
+          "O conteúdo do aviso é obrigatório.",
+        );
+      }
 
       if (
         Object.prototype.hasOwnProperty.call(input, "isImportant") &&
@@ -284,17 +308,39 @@ export function createAnnouncementsBusiness({
       }
 
       if (Object.prototype.hasOwnProperty.call(input, "title")) {
-        updates.title =
-          typeof input.title === "string"
-            ? input.title.trim()
-            : input.title;
+        if (typeof input.title !== "string") {
+          throw domainError(
+            "INVALID_ANNOUNCEMENT_TITLE",
+            "O título do aviso deve ser uma string.",
+          );
+        }
+
+        updates.title = input.title.trim();
+
+        if (!updates.title) {
+          throw domainError(
+            "INVALID_ANNOUNCEMENT_TITLE",
+            "O título do aviso é obrigatório.",
+          );
+        }
       }
 
       if (Object.prototype.hasOwnProperty.call(input, "content")) {
-        updates.content =
-          typeof input.content === "string"
-            ? input.content.trim()
-            : input.content;
+        if (typeof input.content !== "string") {
+          throw domainError(
+            "INVALID_ANNOUNCEMENT_CONTENT",
+            "O conteúdo do aviso deve ser uma string.",
+          );
+        }
+
+        updates.content = input.content.trim();
+
+        if (!updates.content) {
+          throw domainError(
+            "INVALID_ANNOUNCEMENT_CONTENT",
+            "O conteúdo do aviso é obrigatório.",
+          );
+        }
       }
 
       if (Object.prototype.hasOwnProperty.call(input, "isImportant")) {

@@ -923,6 +923,120 @@ test("validade passada é rejeitada na criação e alteração", () => {
   assert.equal(removedExpiry.expiresAt, null);
 });
 
+test("campos title e content aceitam somente strings", () => {
+  const authorId = randomUUID();
+  const timestamp = new Date().toISOString();
+
+  database.connection
+    .prepare(
+      `INSERT INTO users
+         (id, name, email, password_hash, is_active, created_at, updated_at)
+       VALUES (?, ?, ?, ?, 1, ?, ?)`,
+    )
+    .run(
+      authorId,
+      "Autor de Tipos",
+      "autor-tipos@example.com",
+      "test-hash",
+      timestamp,
+      timestamp,
+    );
+
+  const business = createAnnouncementsBusiness({
+    database,
+    now: "2026-12-31T15:00:00.000Z",
+  });
+
+  const valid = business.createAnnouncement(
+    {
+      title: "Título válido",
+      content: "Conteúdo válido",
+      expiresAt: null,
+    },
+    authorId,
+  );
+  assert.equal(valid.title, "Título válido");
+  assert.equal(valid.content, "Conteúdo válido");
+
+  for (const invalid of [123, [], {}, false, null]) {
+    assert.throws(
+      () =>
+        business.createAnnouncement(
+          {
+            title: invalid,
+            content: "Conteúdo válido",
+            expiresAt: null,
+          },
+          authorId,
+        ),
+      (error) => error.code === "INVALID_ANNOUNCEMENT_TITLE",
+    );
+    assert.throws(
+      () =>
+        business.createAnnouncement(
+          {
+            title: "Título válido",
+            content: invalid,
+            expiresAt: null,
+          },
+          authorId,
+        ),
+      (error) => error.code === "INVALID_ANNOUNCEMENT_CONTENT",
+    );
+  }
+
+  const updated = business.updateAnnouncement(
+    valid.id,
+    {
+      title: "Título atualizado",
+      content: "Conteúdo atualizado",
+    },
+    authorId,
+  );
+  assert.equal(updated.title, "Título atualizado");
+  assert.equal(updated.content, "Conteúdo atualizado");
+
+  for (const invalid of [123, [], {}, false, null]) {
+    assert.throws(
+      () =>
+        business.updateAnnouncement(
+          valid.id,
+          { title: invalid },
+          authorId,
+        ),
+      (error) => error.code === "INVALID_ANNOUNCEMENT_TITLE",
+    );
+    assert.throws(
+      () =>
+        business.updateAnnouncement(
+          valid.id,
+          { content: invalid },
+          authorId,
+        ),
+      (error) => error.code === "INVALID_ANNOUNCEMENT_CONTENT",
+    );
+  }
+
+  assert.throws(
+    () =>
+      business.updateAnnouncement(
+        valid.id,
+        { title: " " },
+        authorId,
+      ),
+    (error) => error.code === "INVALID_ANNOUNCEMENT_TITLE",
+  );
+  assert.throws(
+    () =>
+      business.updateAnnouncement(
+        valid.id,
+        { content: " " },
+        authorId,
+      ),
+    (error) => error.code === "INVALID_ANNOUNCEMENT_CONTENT",
+  );
+});
+
 test("data de validade sem horário permanece ativa até o fim do dia na Bahia", () => {
   const authorId = randomUUID();
   const timestamp = new Date().toISOString();
