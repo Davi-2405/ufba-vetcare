@@ -342,6 +342,74 @@ export default function App() {
     );
   }
 
+  if (
+    pathname === "/avisos" ||
+    pathname === "/avisos/novo" ||
+    /^\/avisos\/[^/]+\/editar$/.test(pathname)
+  ) {
+    if (!user.permissions.includes("announcements.manage")) {
+      return (
+        <AppShell
+          user={user}
+          title="Avisos"
+          activeNav="inicio"
+          isLoggingOut={isLoggingOut}
+          onLogout={handleLogout}
+        >
+          <div className="users-page">
+            <div className="users-error" role="alert">
+              Você não tem permissão para gerenciar avisos.
+            </div>
+          </div>
+        </AppShell>
+      );
+    }
+
+    if (pathname === "/avisos") {
+      return (
+        <AppShell
+          user={user}
+          title="Avisos"
+          activeNav="avisos"
+          isLoggingOut={isLoggingOut}
+          onLogout={handleLogout}
+        >
+          <div className="users-page">
+            <div className="users-card">
+              <header className="users-card__header">
+                <h2>Gerenciamento de avisos</h2>
+              </header>
+            </div>
+          </div>
+        </AppShell>
+      );
+    }
+
+    const announcementTitle =
+      pathname === "/avisos/novo"
+        ? "Novo aviso"
+        : "Editar aviso";
+
+    return (
+      <AppShell
+        user={user}
+        title={announcementTitle}
+        activeNav="avisos"
+        isLoggingOut={isLoggingOut}
+        onLogout={handleLogout}
+      >
+        <div className="user-form-page">
+          <section className="user-form-card">
+            <header className="user-form-card__header">
+              <h2>{announcementTitle}</h2>
+              <p>Gerenciamento de avisos em preparação.</p>
+            </header>
+          </section>
+        </div>
+      </AppShell>
+    );
+  }
+
   return (
     <AppShell
       user={user}

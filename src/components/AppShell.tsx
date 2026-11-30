@@ -15,7 +15,8 @@ type AppShellProps = {
     | "minhaAgenda"
     | "tutores"
     | "pets"
-    | "usuarios";
+    | "usuarios"
+    | "avisos";
   isLoggingOut: boolean;
   onLogout: () => Promise<void>;
   children: ReactNode;
@@ -75,6 +76,13 @@ const NAV_ITEMS: NavItem[] = [
     icon: "U",
     to: "/usuarios",
     permission: "users.read",
+  },
+  {
+    key: "avisos",
+    label: "Avisos",
+    icon: "A",
+    to: "/avisos",
+    permission: "announcements.manage",
   },
 ];
 
