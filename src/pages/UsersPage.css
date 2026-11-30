@@ -1037,3 +1037,31 @@
 .announcements-status--perpetual .announcements-status__dot {
   background: #0284c7;
 }
+
+.announcements-important-field {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.announcements-important-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--home-border);
+  border-radius: 9px;
+  background: #fff;
+  color: var(--home-text);
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.announcements-important-option input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--home-primary);
+}

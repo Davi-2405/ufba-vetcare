@@ -14,6 +14,7 @@ import UsersListPage from "./pages/UsersListPage";
 import VeterinarianDashboardPage from "./pages/VeterinarianDashboardPage";
 import ClinicDashboardPage from "./pages/ClinicDashboardPage";
 import AnnouncementsListPage from "./pages/AnnouncementsListPage";
+import AnnouncementFormPage from "./pages/AnnouncementFormPage";
 import { fetchCurrentUser, logout } from "./lib/api";
 import { navigate, usePathname } from "./lib/navigation";
 import type { AuthUser } from "./types/auth";
@@ -380,29 +381,42 @@ export default function App() {
       );
     }
 
-    const announcementTitle =
-      pathname === "/avisos/novo"
-        ? "Novo aviso"
-        : "Editar aviso";
+    if (pathname === "/avisos/novo") {
+      return (
+        <AppShell
+          user={user}
+          title="Novo aviso"
+          activeNav="avisos"
+          isLoggingOut={isLoggingOut}
+          onLogout={handleLogout}
+        >
+          <AnnouncementFormPage user={user} mode="create" />
+        </AppShell>
+      );
+    }
 
-    return (
-      <AppShell
-        user={user}
-        title={announcementTitle}
-        activeNav="avisos"
-        isLoggingOut={isLoggingOut}
-        onLogout={handleLogout}
-      >
-        <div className="user-form-page">
-          <section className="user-form-card">
-            <header className="user-form-card__header">
-              <h2>{announcementTitle}</h2>
-              <p>Gerenciamento de avisos em preparação.</p>
-            </header>
-          </section>
-        </div>
-      </AppShell>
+    const editAnnouncementMatch = pathname.match(
+      /^\/avisos\/([^/]+)\/editar$/,
     );
+
+    if (editAnnouncementMatch) {
+      return (
+        <AppShell
+          user={user}
+          title="Editar aviso"
+          activeNav="avisos"
+          isLoggingOut={isLoggingOut}
+          onLogout={handleLogout}
+        >
+          <AnnouncementFormPage
+            key={`announcement-edit-${editAnnouncementMatch[1]}`}
+            user={user}
+            mode="edit"
+            announcementId={editAnnouncementMatch[1]}
+          />
+        </AppShell>
+      );
+    }
   }
 
   return (
