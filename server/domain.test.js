@@ -621,6 +621,74 @@ test("repositório mantém CRUD e ordenação de avisos", () => {
   );
 });
 
+test("repositório não atualiza auditoria sem alteração real", () => {
+  const authorId = randomUUID();
+  const updaterId = randomUUID();
+  const timestamp = "2026-01-01T10:00:00.000Z";
+
+  for (const [id, name, email] of [
+    [authorId, "Autor Sem Alteração", "autor-sem-alteracao@example.com"],
+    [updaterId, "Atualizador Sem Alteração", "atualizador-sem-alteracao@example.com"],
+  ]) {
+    database.connection
+      .prepare(
+        `INSERT INTO users
+           (id, name, email, password_hash, is_active, created_at, updated_at)
+         VALUES (?, ?, ?, ?, 1, ?, ?)`,
+      )
+      .run(id, name, email, "test-hash", timestamp, timestamp);
+  }
+
+  const announcement = database.createAnnouncement({
+    title: "Aviso original",
+    content: "Conteúdo original",
+    isImportant: false,
+    expiresAt: null,
+    createdBy: authorId,
+    updatedBy: authorId,
+  });
+
+  const afterEmptyPatch = database.updateAnnouncement(announcement.id, {});
+  assert.equal(afterEmptyPatch.updatedAt, announcement.updatedAt);
+  assert.equal(afterEmptyPatch.updatedBy, authorId);
+
+  const afterSameValues = database.updateAnnouncement(announcement.id, {
+    title: "Aviso original",
+    content: "Conteúdo original",
+    isImportant: false,
+    expiresAt: null,
+  });
+  assert.equal(afterSameValues.updatedAt, announcement.updatedAt);
+  assert.equal(afterSameValues.updatedBy, authorId);
+
+  const afterWhitespaceChange = database.updateAnnouncement(announcement.id, {
+    title: " Aviso original ",
+  });
+  assert.equal(afterWhitespaceChange.updatedAt, announcement.updatedAt);
+  assert.equal(afterWhitespaceChange.updatedBy, authorId);
+
+  database.connection
+    .prepare(
+      `UPDATE announcements
+       SET created_at = ?, updated_at = ?
+       WHERE id = ?`,
+    )
+    .run(timestamp, timestamp, announcement.id);
+
+  const afterRealChange = database.updateAnnouncement(announcement.id, {
+    title: "Aviso alterado",
+    updatedBy: updaterId,
+  });
+  assert.notEqual(afterRealChange.updatedAt, timestamp);
+  assert.equal(afterRealChange.updatedBy, updaterId);
+  assert.equal(afterRealChange.content, "Conteúdo original");
+
+  assert.throws(
+    () => database.updateAnnouncement("aviso-inexistente", {}),
+    (error) => error.code === "ANNOUNCEMENT_NOT_FOUND",
+  );
+});
+
 test("lógica de negócio valida avisos e data de validade", () => {
   const business = createAnnouncementsBusiness({
     database,

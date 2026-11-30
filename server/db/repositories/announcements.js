@@ -166,6 +166,16 @@ export function createAnnouncementsRepository(connection) {
         ? optionalText(input.updatedBy)
         : existing.updated_by;
 
+      const hasRealChange =
+        title !== existing.title ||
+        content !== existing.content ||
+        isImportant !== existing.is_important ||
+        expiresAt !== existing.expires_at;
+
+      if (!hasRealChange) {
+        return getAnnouncementById(id);
+      }
+
       connection
         .prepare(
           `UPDATE announcements
