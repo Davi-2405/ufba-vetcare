@@ -28,6 +28,7 @@ export const PERMISSIONS = [
   { code: "dashboard.read", module: "dashboard", action: "read", description: "Acessar o dashboard" },
   { code: "reports.read", module: "reports", action: "read", description: "Gerar relatórios gerenciais" },
   { code: "notifications.manage", module: "notifications", action: "manage", description: "Gerenciar notificações" },
+  { code: "announcements.manage", module: "announcements", action: "manage", description: "Gerenciar avisos da clínica" },
   { code: "audit.read", module: "audit", action: "read", description: "Consultar a auditoria" },
 ];
 

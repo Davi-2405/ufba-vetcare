@@ -6,7 +6,12 @@ import { join } from "node:path";
 import test, { after, before } from "node:test";
 import { createVetCareServer } from "./app.js";
 import { openDatabase } from "./database.js";
-import { ALL_PERMISSION_CODES, hasPermission } from "./permissions.js";
+import {
+  ALL_PERMISSION_CODES,
+  PERMISSIONS,
+  ROLE_DEFINITIONS,
+  hasPermission,
+} from "./permissions.js";
 
 const TEST_PASSWORD = "SenhaTeste123!";
 const TEST_EMAIL = "admin@vetcare.com";
@@ -120,12 +125,94 @@ test("seed cria admin com hash scrypt e todas as permissões", () => {
   assert.equal(admin.roles.length, 1);
   assert.equal(admin.roles[0].slug, "administrador");
   assert.ok(hasPermission(admin, "notifications.manage"));
+  assert.ok(hasPermission(admin, "announcements.manage"));
   assert.match(admin.passwordHash, /^scrypt\$/);
   assert.notEqual(admin.passwordHash, TEST_PASSWORD);
   assert.deepEqual(
     [...admin.permissions].sort(),
     [...ALL_PERMISSION_CODES].sort(),
   );
+});
+
+test("catálogo concede gerenciamento de avisos somente ao administrador", () => {
+  assert.ok(
+    PERMISSIONS.some(
+      (permission) => permission.code === "announcements.manage",
+    ),
+  );
+
+  const roles = Object.fromEntries(
+    ROLE_DEFINITIONS.map((role) => [role.slug, role.permissions]),
+  );
+
+  assert.ok(roles.administrador.includes("announcements.manage"));
+  assert.equal(roles.recepcionista.includes("announcements.manage"), false);
+  assert.equal(roles.veterinario.includes("announcements.manage"), false);
+});
+
+test("seed sincroniza gerenciamento de avisos em banco já existente", async () => {
+  const filename = join(tempDir, "existing-permissions.db");
+  const options = {
+    filename,
+    adminEmail: "existing-admin@vetcare.com",
+    adminName: "Administrador Existente",
+    adminPassword: "SenhaExistente123!",
+  };
+  const first = await openDatabase(options);
+  const admin = first.getUserAuthByEmail(options.adminEmail);
+
+  assert.ok(hasPermission(admin, "announcements.manage"));
+
+  const receptionist = await first.createUser({
+    name: "Recepcionista Existente",
+    email: "existing-receptionist@vetcare.com",
+    password: "SenhaRecepcao123!",
+    roleSlugs: ["recepcionista"],
+  });
+  const veterinarian = await first.createUser({
+    name: "Veterinário Existente",
+    email: "existing-veterinarian@vetcare.com",
+    password: "SenhaVeterinario123!",
+    roleSlugs: ["veterinario"],
+  });
+  const multiRole = await first.createUser({
+    name: "Usuário Existente com Dois Papéis",
+    email: "existing-multi@vetcare.com",
+    password: "SenhaMultipla123!",
+    roleSlugs: ["recepcionista", "veterinario"],
+  });
+
+  assert.equal(hasPermission(receptionist, "announcements.manage"), false);
+  assert.equal(hasPermission(veterinarian, "announcements.manage"), false);
+  assert.equal(hasPermission(multiRole, "announcements.manage"), false);
+  first.close();
+
+  const reopened = await openDatabase(options);
+  const reopenedAdmin = reopened.getUserAuthByEmail(options.adminEmail);
+  const reopenedReceptionist = reopened.getUserAuthByEmail(
+    "existing-receptionist@vetcare.com",
+  );
+  const reopenedVeterinarian = reopened.getUserAuthByEmail(
+    "existing-veterinarian@vetcare.com",
+  );
+  const reopenedMultiRole = reopened.getUserAuthByEmail(
+    "existing-multi@vetcare.com",
+  );
+
+  assert.ok(hasPermission(reopenedAdmin, "announcements.manage"));
+  assert.equal(
+    hasPermission(reopenedReceptionist, "announcements.manage"),
+    false,
+  );
+  assert.equal(
+    hasPermission(reopenedVeterinarian, "announcements.manage"),
+    false,
+  );
+  assert.equal(
+    hasPermission(reopenedMultiRole, "announcements.manage"),
+    false,
+  );
+  reopened.close();
 });
 
 test("rejeita credenciais inválidas sem revelar qual campo falhou", async () => {
@@ -196,6 +283,7 @@ test("RBAC concede permissões por papel e nega as demais", async () => {
   assert.ok(hasPermission(receptionist, "appointments.write"));
   assert.ok(hasPermission(receptionist, "tutors.read"));
   assert.ok(hasPermission(receptionist, "notifications.manage"));
+  assert.equal(hasPermission(receptionist, "announcements.manage"), false);
   assert.equal(hasPermission(receptionist, "users.write"), false);
   assert.equal(hasPermission(receptionist, "medical_records.write"), false);
   assert.equal(hasPermission(receptionist, "audit.read"), false);
@@ -210,6 +298,10 @@ test("RBAC concede permissões por papel e nega as demais", async () => {
   assert.equal(body.user.roles[0].slug, "recepcionista");
   assert.ok(body.user.permissions.includes("payments.write"));
   assert.ok(body.user.permissions.includes("notifications.manage"));
+  assert.equal(
+    body.user.permissions.includes("announcements.manage"),
+    false,
+  );
   assert.ok(!body.user.permissions.includes("roles.write"));
 
   const veterinarian = await database.createUser({
@@ -220,6 +312,7 @@ test("RBAC concede permissões por papel e nega as demais", async () => {
   });
 
   assert.ok(hasPermission(veterinarian, "notifications.manage"));
+  assert.equal(hasPermission(veterinarian, "announcements.manage"), false);
 
   const userWithoutPermissions = { permissions: [] };
   assert.equal(
@@ -238,6 +331,7 @@ test("RBAC concede permissões por papel e nega as demais", async () => {
   assert.ok(hasPermission(multiRole, "payments.write"));
   assert.ok(hasPermission(multiRole, "medical_records.write"));
   assert.equal(hasPermission(multiRole, "users.write"), false);
+  assert.equal(hasPermission(multiRole, "announcements.manage"), false);
 });
 
 test("usuário inativo não autentica", async () => {
